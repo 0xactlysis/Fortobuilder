@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+#DOnt remove any of my comment
 
 FORTO_DIR="$HOME/.Fortobuilder"
 LIBS_DIR="$FORTO_DIR/libs"
 REGISTRY_FILE="$FORTO_DIR/registry.json"
+MISSING_FILE="$FORTO_DIR/missing.json"
 MIDDLEWARE_FILE="$FORTO_DIR/middleware.sh"
 PYTHON_FILE="$FORTO_DIR/Fortobuilder.py"
 BASHRC_FILE="$HOME/.bashrc"
@@ -17,6 +19,13 @@ if [ ! -f "$REGISTRY_FILE" ]; then
     echo "Created $REGISTRY_FILE"
 else
     echo "Registry file already exists at $REGISTRY_FILE"
+fi
+
+if [ ! -f "$MISSING_FILE" ]; then
+    echo "{}" > "$MISSING_FILE"
+    echo "Created $MISSING_FILE"
+else
+    echo "Missing file already exists at $MISSING_FILE"
 fi
 
 # 3. Check that middleware.sh is in the current folder, then copy it
