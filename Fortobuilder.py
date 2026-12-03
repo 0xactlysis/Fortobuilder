@@ -11,6 +11,10 @@ REGISTRY_FILE = Path.home() / ".Fortobuilder" / "registry.json"
 LIBS_DIR = Path.home() / ".Fortobuilder" / "libs"
 
 
+def normalize_url(url):
+    return url.strip().rstrip("/").removesuffix(".git")
+
+
 def confirm_local_resolution(subcommand):
     #means you must be on a live terminal (typing directly into the terminal yourself) for the yes/no prompt to ask you
     if not sys.stdin.isatty():
@@ -29,8 +33,8 @@ def confirm_local_resolution(subcommand):
         return False
 
 
-def parse_gitmodules():
-    gitmodules_path = project_root / ".gitmodules"
+def parse_gitmodules(repo_dir):
+    gitmodules_path = repo_dir / ".gitmodules"
     if not gitmodules_path.exists():
         return {}
 
@@ -39,18 +43,19 @@ def parse_gitmodules():
 
     path_to_url = {}
     for section in parser.sections():
-        path = parser.get(section, "path", fallback="").strip()
+        path = parser.get(section, "path", fallback="").strip().rstrip("/")
         url = parser.get(section, "url", fallback="").strip()
         if path != "" and url != "":
-            path_to_url[path] = url
+            path_to_url[path] = normalize_url(url)
 
     return path_to_url
 
 
-def get_commit_hash_for_path(stored_path):
+def get_commit_hash_for_path(repo_dir, stored_path):
+    clean_path = stored_path.strip().rstrip("/")
     result = subprocess.run(
-        ["git", "rev-parse", f"HEAD:{stored_path}"],
-        cwd=project_root,
+        ["git", "rev-parse", f"HEAD:{clean_path}"],
+        cwd=repo_dir,
         capture_output=True,
         text=True,
     )
@@ -60,10 +65,11 @@ def get_commit_hash_for_path(stored_path):
     return None
 
 
-def attach_commit_hashes(path_to_url):
+def collect_submodules(repo_dir):
+    path_to_url = parse_gitmodules(repo_dir)
     submodules = {}
     for stored_path, url in path_to_url.items():
-        commit_hash = get_commit_hash_for_path(stored_path)
+        commit_hash = get_commit_hash_for_path(repo_dir, stored_path)
         submodules[stored_path] = {
             "url": url,
             "commit": commit_hash,
@@ -72,43 +78,11 @@ def attach_commit_hashes(path_to_url):
     return submodules
 
 
-def check_tracked(submodules):
-    registry = load_registry()
-
-    for stored_path, info in submodules.items():
-        if info["url"] in registry:
-            info["is_tracked"] = True
-        else:
-            info["is_tracked"] = False
-
-    return submodules
-
-
-def get_missing_submodules(submodules):
-    missing_submodules = {}
-
-    for stored_path, info in submodules.items():
-        if info["is_tracked"] is False:
-            url = info["url"]
-            missing_submodules[url] = {
-                "path": stored_path,
-            }
-
-    return missing_submodules
-
-
-def collect_missing_submodules():
-    path_to_url = parse_gitmodules()
-    submodules = attach_commit_hashes(path_to_url)
-    check_tracked(submodules)
-    missing_submodules = get_missing_submodules(submodules)
-    return submodules, missing_submodules
-
-
 def load_registry():
     if REGISTRY_FILE.exists():
         with REGISTRY_FILE.open("r", encoding="utf-8") as file:
-            return json.load(file)
+            raw_registry = json.load(file)
+            return {normalize_url(k): v for k, v in raw_registry.items()}
     else:
         return {}
 
@@ -119,8 +93,7 @@ def save_registry(registry):
         json.dump(registry, file, indent=2)
 
 
-def is_library_resolved(stored_path, expected_url):
-    source_dir = project_root / stored_path
+def is_library_resolved(source_dir, expected_url):
     if not source_dir.exists():
         return False
 
@@ -136,8 +109,8 @@ def is_library_resolved(stored_path, expected_url):
     if result.returncode != 0:
         return False
 
-    actual_url = result.stdout.strip()
-    if actual_url != expected_url:
+    actual_url = normalize_url(result.stdout)
+    if actual_url != normalize_url(expected_url):
         return False
 
     return True
@@ -159,37 +132,28 @@ def ensure_commit_in_cache(cached_dir, commit_hash):
     if has_commit(cached_dir, commit_hash):
         return True
 
-    print(f"[Fortobuilder] Commit {commit_hash[:7]} missing from cache, fetching...")
+    print(f"[Fortobuilder] Commit {commit_hash[:7]} missing from cache, fetching target commit...")
     targeted = subprocess.run(
         ["git", "fetch", "--depth", "1", "origin", commit_hash],
         cwd=cached_dir,
         capture_output=True,
         text=True,
     )
-    if targeted.returncode == 0 and has_commit(cached_dir, commit_hash):
-        return True
-
-    fallback = subprocess.run(
-        ["git", "fetch", "origin"],
-        cwd=cached_dir,
-        capture_output=True,
-        text=True,
-    )
-    if fallback.returncode != 0:
-        print(f"[Fortobuilder] Fetch failed for {cached_dir.name}: {fallback.stderr.strip()}")
+    if targeted.returncode != 0:
+        print(f"[Fortobuilder] Targeted fetch failed for {cached_dir.name}: {targeted.stderr.strip()}")
         return False
 
     return has_commit(cached_dir, commit_hash)
 
 
-def copy_library_to_cache(stored_path, url):
-    if not url or not url.strip():
-        print(f"[Fortobuilder] Aborting cache for {stored_path}: no URL supplied.")
+def copy_library_to_cache(source_dir, url):
+    url = normalize_url(url)
+    if not url:
+        print(f"[Fortobuilder] Aborting cache for {source_dir}: no URL supplied.")
         return None
 
     LIBS_DIR.mkdir(parents=True, exist_ok=True)
-    source_dir = project_root / stored_path
-    lib_name = Path(stored_path).name
+    lib_name = source_dir.name
     url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()[:8]
     dest_dir = LIBS_DIR / f"{lib_name}-{url_hash}"
 
@@ -226,115 +190,105 @@ def copy_library_to_cache(stored_path, url):
     return dest_dir
 
 
-def restore_from_cache(submodules):
-    registry = load_registry()
+def restore_from_cache(repo_dir, registry=None, depth=0, max_depth=10):
+    if depth > max_depth:
+        return
+
+    if registry is None:
+        registry = load_registry()
+
+    submodules = collect_submodules(repo_dir)
 
     for stored_path, info in submodules.items():
         url = info["url"]
         commit_hash = info["commit"]
+        target_dir = repo_dir / stored_path
 
-        if url not in registry:
-            continue
+        #If target_dir exists and has at least one item inside (any(...) is True), skip restoring it and leave your existing files alone.
+        if not (target_dir.exists() and any(target_dir.iterdir())):
+            if url in registry:
+                cached_dir = Path(registry[url]["cache_path"])
+                if cached_dir.exists() and any(cached_dir.iterdir()):
+                    if not ensure_commit_in_cache(cached_dir, commit_hash):
+                        print(f"[Fortobuilder] Skipping {stored_path}: commit {commit_hash[:7]} unavailable.")
+                        continue
 
-        cached_dir = Path(registry[url]["cache_path"])
-        if not cached_dir.exists() or not any(cached_dir.iterdir()):
-            continue
+                    #If we reach this line, target_dir is not non-empty. If it still exists, it is an empty folder, so shutil.rmtree(target_dir) removes it cleanly before shutil.copytree creates it fresh.
+                    if target_dir.exists():
+                        shutil.rmtree(target_dir)
 
-        target_dir = project_root / stored_path
-#If target_dir exists and has at least one item inside (any(...) is True), skip it and leave your existing files alone.
-        if target_dir.exists() and any(target_dir.iterdir()):
-            continue
+                    target_dir.parent.mkdir(parents=True, exist_ok=True)
+                    #shutil.copytree(src, dst) creates the destination folder using the exact name in dst, not the name of src. It does not nest the hashed folder inside target_dir
+                    shutil.copytree(cached_dir, target_dir, symlinks=True)
 
-        if not ensure_commit_in_cache(cached_dir, commit_hash):
-            print(f"[Fortobuilder] Skipping {stored_path}: commit {commit_hash[:7]} unavailable.")
-            continue
+                    if commit_hash:
+                        checkout_res = subprocess.run(
+                            ["git", "checkout", "--quiet", commit_hash],
+                            cwd=target_dir,
+                            capture_output=True,
+                            text=True,
+                        )
+                        if checkout_res.returncode != 0:
+                            print(
+                                f"[Fortobuilder] Warning: restored {cached_dir.name} but failed to checkout "
+                                f"{commit_hash[:7]}: {checkout_res.stderr.strip()}"
+                            )
+                            continue
 
-#If we reach this line, target_dir is not non-empty. If it still exists, it is an empty folder, so shutil.rmtree(target_dir) removes it cleanly before shutil.copytree creates it fresh.
-        if target_dir.exists():
-            shutil.rmtree(target_dir)
+                    rel_display = target_dir.relative_to(project_root)
+                    print(f"[Fortobuilder] Restored {cached_dir.name} -> {rel_display}")
 
-        target_dir.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(cached_dir, target_dir, symlinks=True)
-
-        if commit_hash:
-            checkout_res = subprocess.run(
-                ["git", "checkout", "--quiet", commit_hash],
-                cwd=target_dir,
-                capture_output=True,
-                text=True,
-            )
-            if checkout_res.returncode != 0:
-                print(
-                    f"[Fortobuilder] Warning: restored {cached_dir.name} but failed to checkout "
-                    f"{commit_hash[:7]}: {checkout_res.stderr.strip()}"
-                )
-                continue
-
-        print(f"[Fortobuilder] Restored {cached_dir.name} -> {stored_path}")
+        # Recurse into nested submodules if this folder has its own .gitmodules
+        if (target_dir / ".gitmodules").exists():
+            restore_from_cache(target_dir, registry=registry, depth=depth + 1, max_depth=max_depth)
 
 
-def cache_resolved_missing(missing_submodules):
-    registry = load_registry()
+def sync_registry_with_resolved(repo_dir, registry=None, depth=0, max_depth=10):
+    if depth > max_depth:
+        return False
+
+    is_root_call = registry is None
+    if is_root_call:
+        registry = load_registry()
+
     registry_updated = False
-
-    for url, info in missing_submodules.items():
-        stored_path = info["path"]
-
-        if not is_library_resolved(stored_path, url):
-            continue
-
-        if url in registry:
-            existing_cache = Path(registry[url]["cache_path"])
-            if existing_cache.exists() and any(existing_cache.iterdir()):
-                continue
-
-        dest_dir = copy_library_to_cache(stored_path, url)
-        if dest_dir is None:
-            continue
-
-        registry[url] = {
-            "name": Path(stored_path).name,
-            "cache_path": str(dest_dir),
-        }
-        registry_updated = True
-
-    if registry_updated is True:
-        save_registry(registry)
-
-
-def sync_registry_with_resolved(submodules):
-    registry = load_registry()
-    registry_updated = False
+    submodules = collect_submodules(repo_dir)
 
     for stored_path, info in submodules.items():
         url = info["url"]
+        source_dir = repo_dir / stored_path
 
-        if not is_library_resolved(stored_path, url):
+        if not is_library_resolved(source_dir, url):
             continue
 
         # Case 1: Library is in registry.json, but its folder is missing from ~/.Fortobuilder/libs
         if url in registry:
             cached_dir = Path(registry[url]["cache_path"])
             if not cached_dir.exists() or not any(cached_dir.iterdir()):
-                new_cache_path = copy_library_to_cache(stored_path, url)
-                if new_cache_path is None:
-                    continue
-                registry[url]["cache_path"] = str(new_cache_path)
-                registry_updated = True
+                new_cache_path = copy_library_to_cache(source_dir, url)
+                if new_cache_path is not None:
+                    registry[url]["cache_path"] = str(new_cache_path)
+                    registry_updated = True
 
         # Case 2: Library was resolved on disk, but is not in registry.json yet
         else:
-            cached_path = copy_library_to_cache(stored_path, url)
-            if cached_path is None:
-                continue
-            registry[url] = {
-                "name": Path(stored_path).name,
-                "cache_path": str(cached_path),
-            }
-            registry_updated = True
+            cached_path = copy_library_to_cache(source_dir, url)
+            if cached_path is not None:
+                registry[url] = {
+                    "name": source_dir.name,
+                    "cache_path": str(cached_path),
+                }
+                registry_updated = True
 
-    if registry_updated is True:
+        # Recurse to cache any nested submodules inside this library
+        if (source_dir / ".gitmodules").exists():
+            if sync_registry_with_resolved(source_dir, registry=registry, depth=depth + 1, max_depth=max_depth):
+                registry_updated = True
+
+    if is_root_call and registry_updated is True:
         save_registry(registry)
+
+    return registry_updated
 
 
 def run_forge(forge_args):
@@ -355,17 +309,14 @@ def main():
     subcommand = forge_args[0] if forge_args else ""
 
     should_resolve = confirm_local_resolution(subcommand)
-    submodules, missing_submodules = collect_missing_submodules()
 
     if should_resolve is True:
-        restore_from_cache(submodules)
-        exit_code = run_forge(forge_args)
-    else:
-        exit_code = run_forge(forge_args)
+        restore_from_cache(project_root)
+
+    exit_code = run_forge(forge_args)
 
     if exit_code == 0:
-        cache_resolved_missing(missing_submodules)
-        sync_registry_with_resolved(submodules)
+        sync_registry_with_resolved(project_root)
 
     sys.exit(exit_code)
 
