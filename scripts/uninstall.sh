@@ -4,9 +4,25 @@ set -euo pipefail
 BIN_DIR="$HOME/.Fortobuilder/bin"
 SHIM_PATH="$BIN_DIR/forge"
 
-BASHRC_FILE="$HOME/.bashrc"
 COMMENT_LINE='# Fortobuilder PATH shim'
 PATH_LINE='export PATH="$HOME/.Fortobuilder/bin:$PATH"'
+
+detect_rc_file() {
+    local shell_name=""
+    if [ -n "${SHELL:-}" ]; then
+        shell_name="$(basename "$SHELL")"
+    fi
+
+    if [ "$shell_name" = "zsh" ]; then
+        echo "$HOME/.zshrc"
+    elif [ "$shell_name" = "bash" ]; then
+        echo "$HOME/.bashrc"
+    elif [ -f "$HOME/.zshrc" ]; then
+        echo "$HOME/.zshrc"
+    else
+        echo "$HOME/.bashrc"
+    fi
+}
 
 remove_line_from_file() {
     local target_line="$1"
@@ -37,22 +53,30 @@ remove_shim() {
     fi
 }
 
-clean_bashrc() {
-    if [ -f "$BASHRC_FILE" ]; then
-        remove_line_from_file "$COMMENT_LINE" "$BASHRC_FILE"
-        remove_line_from_file "$PATH_LINE" "$BASHRC_FILE"
-        echo "[Fortobuilder] Cleaned $BASHRC_FILE"
-    fi
+clean_rc_files() {
+    local rc_file
+    for rc_file in "$HOME/.bashrc" "$HOME/.zshrc"; do
+        if [ -f "$rc_file" ]; then
+            if grep -Fq "$PATH_LINE" "$rc_file" || grep -Fq "$COMMENT_LINE" "$rc_file"; then
+                remove_line_from_file "$COMMENT_LINE" "$rc_file"
+                remove_line_from_file "$PATH_LINE" "$rc_file"
+                echo "[Fortobuilder] Cleaned $rc_file"
+            fi
+        fi
+    done
 }
 
 main() {
+    local rc_file
+    rc_file="$(detect_rc_file)"
+
     remove_shim
-    clean_bashrc
+    clean_rc_files
 
     echo ""
     echo "[Fortobuilder] Uninstalled shim. Your cached libraries in ~/.Fortobuilder/libs were kept."
     echo "To delete all cached libraries as well, run: rm -rf ~/.Fortobuilder"
-    echo "Restart your terminal or run: source ~/.bashrc"
+    echo "Restart your terminal or run: source $rc_file"
 }
 
 main

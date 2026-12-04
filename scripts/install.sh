@@ -1,20 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-SOURCE_FILE="$SCRIPT_DIR/Fortobuilder.py"
+# Assumes install.sh lives in scripts/ and Fortobuilder.py lives in the parent folder.
+# If install.sh is in the same folder as Fortobuilder.py, remove "/.." below.
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+SOURCE_FILE="$PROJECT_DIR/Fortobuilder.py"
 
 INSTALL_DIR="$HOME/.Fortobuilder"
 BIN_DIR="$INSTALL_DIR/bin"
 SHIM_PATH="$BIN_DIR/forge"
 
-BASHRC_FILE="$HOME/.bashrc"
 COMMENT_LINE='# Fortobuilder PATH shim'
 PATH_LINE='export PATH="$HOME/.Fortobuilder/bin:$PATH"'
 
+detect_rc_file() {
+    local shell_name=""
+    if [ -n "${SHELL:-}" ]; then
+        shell_name="$(basename "$SHELL")"
+    fi
+
+    if [ "$shell_name" = "zsh" ]; then
+        echo "$HOME/.zshrc"
+    elif [ "$shell_name" = "bash" ]; then
+        echo "$HOME/.bashrc"
+    elif [ -f "$HOME/.zshrc" ]; then
+        echo "$HOME/.zshrc"
+    else
+        echo "$HOME/.bashrc"
+    fi
+}
+
 check_requirements() {
     if [ ! -f "$SOURCE_FILE" ]; then
-        echo "[Fortobuilder] Error: Fortobuilder.py not found in $SCRIPT_DIR"
+        echo "[Fortobuilder] Error: Fortobuilder.py not found in $PROJECT_DIR"
         exit 1
     fi
 
@@ -40,27 +58,32 @@ install_shim() {
     echo "[Fortobuilder] Installed shim to $SHIM_PATH"
 }
 
-add_to_bashrc() {
-    if [ ! -f "$BASHRC_FILE" ]; then
-        touch "$BASHRC_FILE"
+add_to_rc() {
+    local rc_file="$1"
+
+    if [ ! -f "$rc_file" ]; then
+        touch "$rc_file"
     fi
 
-    if grep -Fq "$PATH_LINE" "$BASHRC_FILE"; then
-        echo "[Fortobuilder] PATH entry already exists in $BASHRC_FILE"
+    if grep -Fq "$PATH_LINE" "$rc_file"; then
+        echo "[Fortobuilder] PATH entry already exists in $rc_file"
     else
-        printf '\n%s\n%s\n' "$COMMENT_LINE" "$PATH_LINE" >> "$BASHRC_FILE"
-        echo "[Fortobuilder] Added PATH entry to $BASHRC_FILE"
+        printf '\n%s\n%s\n' "$COMMENT_LINE" "$PATH_LINE" >> "$rc_file"
+        echo "[Fortobuilder] Added PATH entry to $rc_file"
     fi
 }
 
 main() {
+    local rc_file
+    rc_file="$(detect_rc_file)"
+
     check_requirements
     install_shim
-    add_to_bashrc
+    add_to_rc "$rc_file"
 
     echo ""
     echo "[Fortobuilder] Installation complete."
-    echo "Restart your terminal or run: source ~/.bashrc"
+    echo "Restart your terminal or run: source $rc_file"
 }
 
 main
