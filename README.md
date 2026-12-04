@@ -19,6 +19,18 @@ Fortobuilder wraps your `forge` executable and transparently intercepts dependen
 - **URL Normalization & Deduplication:** Normalizes repository URLs (stripping `.git` suffixes, trailing slashes, and casing differences) so the same library is cached once and shared across all local projects.
 - **CI/Non-Interactive Safe:** Automatically bypasses prompts when `stdin` is not a TTY, allowing automated scripts and CI pipelines to run uninterrupted.
 
+## Installation
+
+Install Python 3 and Git first. Foundry (`forge`) should also be installed to use Fortobuilder with Foundry projects.
+
+```bash
+git clone https://github.com/0xactlysis/Fortobuilder.git
+cd Fortobuilder
+bash scripts/install.sh
+```
+
+The installer copies the shim to `~/.Fortobuilder/bin/forge` and adds that directory to your `PATH` in `~/.bashrc` or `~/.zshrc`. Restart your terminal or source the shell configuration file to use it.
+
 ## Local Storage Layout
 
 Fortobuilder stores all cached libraries and metadata inside `~/.Fortobuilder`:
