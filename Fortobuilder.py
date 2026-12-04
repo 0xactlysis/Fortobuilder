@@ -12,8 +12,10 @@ LIBS_DIR = Path.home() / ".Fortobuilder" / "libs"
 
 
 def normalize_url(url):
-    return url.strip().rstrip("/").removesuffix(".git")
-
+    cleaned_url = url.strip().lower().rstrip("/")
+    if cleaned_url.endswith(".git"):
+        cleaned_url = cleaned_url[:-4]
+    return cleaned_url
 
 def confirm_local_resolution(subcommand):
     #means you must be on a live terminal (typing directly into the terminal yourself) for the yes/no prompt to ask you
@@ -79,13 +81,18 @@ def collect_submodules(repo_dir):
 
 
 def load_registry():
-    if REGISTRY_FILE.exists():
-        with REGISTRY_FILE.open("r", encoding="utf-8") as file:
-            raw_registry = json.load(file)
-            return {normalize_url(k): v for k, v in raw_registry.items()}
-    else:
+    if not REGISTRY_FILE.exists():
         return {}
 
+    with REGISTRY_FILE.open("r", encoding="utf-8") as file:
+        raw_registry = json.load(file)
+
+    normalized_registry = {}
+    for raw_url, entry in raw_registry.items():
+        clean_url = normalize_url(raw_url)
+        normalized_registry[clean_url] = entry
+
+    return normalized_registry
 
 def save_registry(registry):
     REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
