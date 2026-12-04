@@ -221,7 +221,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-ram.sh
-ram.py
-bug.md
-future.md
+notes/
+.vscode/

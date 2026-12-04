@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
 import configparser
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,7 @@ from pathlib import Path
 project_root = Path.cwd()
 REGISTRY_FILE = Path.home() / ".Fortobuilder" / "registry.json"
 LIBS_DIR = Path.home() / ".Fortobuilder" / "libs"
+INTERCEPTED_SUBCOMMANDS = {"build", "test", "script", "coverage", "install", "update"}
 
 
 def normalize_url(url):
@@ -16,6 +19,7 @@ def normalize_url(url):
     if cleaned_url.endswith(".git"):
         cleaned_url = cleaned_url[:-4]
     return cleaned_url
+
 
 def confirm_local_resolution(subcommand):
     #means you must be on a live terminal (typing directly into the terminal yourself) for the yes/no prompt to ask you
@@ -93,6 +97,7 @@ def load_registry():
         normalized_registry[clean_url] = entry
 
     return normalized_registry
+
 
 def save_registry(registry):
     REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -298,10 +303,26 @@ def sync_registry_with_resolved(repo_dir, registry=None, depth=0, max_depth=10):
     return registry_updated
 
 
+def find_real_forge():
+    current_script = Path(__file__).resolve()
+    raw_path = os.environ.get("PATH", "")
+    path_entries = raw_path.split(os.pathsep)
+
+    for entry in path_entries:
+        if entry == "":
+            continue
+        candidate = Path(entry) / "forge"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            if candidate.resolve() != current_script:
+                return str(candidate)
+
+    return None
+
+
 def run_forge(forge_args):
-    forge_binary = shutil.which("forge")
+    forge_binary = find_real_forge()
     if forge_binary is None:
-        print("[Fortobuilder] Error: forge executable not found.")
+        print("[Fortobuilder] Error: real forge executable not found in PATH.")
         return 127
 
     try:
@@ -313,7 +334,14 @@ def run_forge(forge_args):
 
 def main():
     forge_args = sys.argv[1:]
-    subcommand = forge_args[0] if forge_args else ""
+    if forge_args:
+        subcommand = forge_args[0]
+    else:
+        subcommand = ""
+
+    if subcommand not in INTERCEPTED_SUBCOMMANDS:
+        exit_code = run_forge(forge_args)
+        sys.exit(exit_code)
 
     should_resolve = confirm_local_resolution(subcommand)
 
