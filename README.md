@@ -30,6 +30,8 @@ Fortobuilder stores all cached libraries and metadata inside `~/.Fortobuilder`:
 ├── libs/
 │   └── <name>-<hash>/ # Standalone cached Git repositories
 └── registry.json      # Maps normalized Git URLs to local cache paths
-
-## Supports both bash and zshrc currently
 ```
+
+## Shell Support
+
+The installer adds Fortobuilder to `PATH` in `~/.bashrc` or `~/.zshrc`, depending on your current shell.
