@@ -38,7 +38,11 @@ Restart your terminal or run source ~/.bashrc (or source ~/.zshrc).
 ## Uninstall
 
 To remove the forge shim and clean the PATH entry from ~/.bashrc and ~/.zshrc:
+
+Run
+```bash
 bash scripts/uninstall.sh
+```
 
 Your cached libraries in ~/.Fortobuilder/libs are preserved by default. To remove everything:
 
