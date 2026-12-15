@@ -25,7 +25,7 @@ $ forge build
 
 ---
 
-## Quick Install
+## Guide to Install it on Ubuntu or WSL on Windows 
 
 Requires **Python 3**, **Git**, and **Foundry (`forge`)**—no extra Python packages needed.
 
