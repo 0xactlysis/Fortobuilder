@@ -1,6 +1,6 @@
 # Fortobuilder
 
-**Stop burning mobile data re-downloading the same Foundry libraries.**
+**Stop burning mobile data and waiting forever to re-download the same Foundry libraries.**
 
 Every time you clone a new repo, start a tutorial, or spin up an audit contest codebase, `forge` re-downloads heavy dependencies like `forge-std` and `openzeppelin-contracts` from scratch. On metered data or slow connections, that means wasted megabytes, hanging terminals, and failed builds.
 
